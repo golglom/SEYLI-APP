@@ -133,7 +133,10 @@ export function BentoTile({ children, onPress, tone = 'glass', height, flex, sty
 /** Page frame shared by every bento screen. */
 export function BentoScreen({ children, contentStyle, gap = 14, backdropHeight = 2400 }: { children: React.ReactNode; contentStyle?: StyleProp<ViewStyle>; gap?: number; backdropHeight?: number }) {
   return (
-    <Screen contentStyle={[{ gap }, contentStyle]}><GlassBackdrop height={backdropHeight} /></Screen>
+    <Screen contentStyle={[{ gap }, contentStyle]}>
+      <GlassBackdrop height={backdropHeight} />
+      {children}
+    </Screen>
   );
 }
 

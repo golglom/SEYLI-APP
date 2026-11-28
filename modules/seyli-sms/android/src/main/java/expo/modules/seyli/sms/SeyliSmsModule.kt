@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import android.view.WindowManager
@@ -30,6 +32,13 @@ class SmsSendException(message: String) :
   CodedException(message)
 
 class SeyliSmsModule : Module() {
+  /**
+   * Dernier état demandé. La fenêtre n'existe pas encore quand JS démarre :
+   * sans cette mémoire, l'appel de démarrage repartait sans effet et l'écran
+   * restait capturable jusqu'au prochain passage en arrière-plan.
+   */
+  private var secureScreen = false
+
   // Bridgeless builds can expose a null reactContext while the activity is live;
   // fall back to it so the send still has a valid Context.
   private val context: Context
@@ -89,19 +98,15 @@ class SeyliSmsModule : Module() {
      * appartient à la fenêtre : il est posé sur le thread UI.
      */
     Function("setSecureScreen") { enabled: Boolean ->
-      val activity = appContext.currentActivity
-      if (activity == null) {
-        false
-      } else {
-        activity.runOnUiThread {
-          if (enabled) {
-            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-          } else {
-            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-          }
-        }
-        true
-      }
+      secureScreen = enabled
+      applySecureScreen()
+      appContext.currentActivity != null
+    }
+
+    // Une activité recréée repart sans le drapeau : on le repose dès qu'elle
+    // revient au premier plan, sans dépendre du cycle JS.
+    OnActivityEntersForeground {
+      applySecureScreen()
     }
 
     AsyncFunction("send") { addresses: List<String>, message: String, promise: Promise ->
@@ -146,6 +151,30 @@ class SeyliSmsModule : Module() {
       promise.reject(
         SmsSendException("Échec de l'envoi du SMS : ${lastError?.message ?: "erreur inconnue"}")
       )
+    }
+  }
+
+  /**
+   * Applique l'état mémorisé, en réessayant brièvement : au démarrage, l'activité
+   * peut ne pas être encore attachée quand le bundle JS appelle le module.
+   */
+  private fun applySecureScreen(attemptsLeft: Int = 12) {
+    val activity = appContext.currentActivity
+    if (activity == null) {
+      if (attemptsLeft > 0) {
+        Handler(Looper.getMainLooper()).postDelayed(
+          { applySecureScreen(attemptsLeft - 1) },
+          250
+        )
+      }
+      return
+    }
+    activity.runOnUiThread {
+      if (secureScreen) {
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      } else {
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      }
     }
   }
 }

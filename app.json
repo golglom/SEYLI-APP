@@ -2,7 +2,7 @@
   "expo": {
     "name": "SEYLI",
     "slug": "seyli",
-    "version": "1.0.8",
+    "version": "1.0.9",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -18,10 +18,16 @@
     },
     "android": {
       "package": "com.seyli.app",
-      "versionCode": 9,
+      "versionCode": 10,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "CAMERA",
+        "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
         "SEND_SMS",
         "READ_PHONE_STATE",
         "VIBRATE",
@@ -53,6 +59,15 @@
           "dark": {
             "backgroundColor": "#0F1830"
           }
+        }
+      ],
+      "expo-sharing",
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#E8457A",
+          "defaultChannel": "seyli-alerts"
         }
       ]
     ]

@@ -17,7 +17,7 @@ import {
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, AppState, BackHandler, Easing, Platform, Pressable, View } from 'react-native';
+import { Animated, AppState, BackHandler, Easing, Platform, Pressable, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from './src/store';
 import { NavContext, ROUTE_TITLES, type Nav, type Route, type TabKey } from './src/navigation';
@@ -25,6 +25,11 @@ import { radius, space, type } from './src/theme';
 import { AppText, IconButton } from './src/ui/kit';
 import { Glass } from './src/ui/glass';
 import { haptic, setHapticsEnabled } from './src/lib/native';
+import { installNotificationHandler } from './src/lib/notifications';
+// Effet de bord volontaire : la tâche de fond des zones doit être déclarée au
+// chargement du module, avant qu'Android ne la réclame.
+import { ensureZoneMonitor } from './src/lib/zoneMonitor';
+import { FadeIn, LoadingDots, PulseRing, Shimmer } from './src/ui/motion';
 import { setSecureScreen } from './modules/seyli-sms/src';
 import { useReduceMotion } from './src/lib/a11y';
 import AuthScreen from './src/screens/AuthScreen';
@@ -49,38 +54,63 @@ const TABS: { key: TabKey; label: string; icon: React.ComponentProps<typeof Ioni
   { key: 'map', label: 'Lieux', icon: 'location' },
 ];
 
+/**
+ * Écran de démarrage animé : anneaux qui respirent autour du bouclier, reflet
+ * qui traverse la tuile, titre en fondu et points de chargement. Portés de
+ * Magic UI (« Pulsating », « Shimmer ») avec `Animated`, donc sans dépendance.
+ */
 function Splash() {
   const { palette } = useApp();
   return (
-    <View style={{ flex: 1, backgroundColor: palette.background, alignItems: 'center', justifyContent: 'center', gap: 18 }}>
-      <LinearGradient
-        colors={[palette.primary, palette.primaryDeep]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={{
-          width: 84,
-          height: 84,
-          borderRadius: 30,
-          alignItems: 'center',
-          justifyContent: 'center',
-          shadowColor: palette.primaryDeep,
-          shadowOpacity: 0.4,
-          shadowRadius: 24,
-          shadowOffset: { width: 0, height: 12 },
-          elevation: 8,
-        }}
-      >
-        <Ionicons name="shield-checkmark" size={38} color={palette.onPrimary} />
-      </LinearGradient>
-      <View style={{ alignItems: 'center', gap: 4 }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: palette.background,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 22,
+      }}
+    >
+      <View style={{ width: 220, height: 220, alignItems: 'center', justifyContent: 'center' }}>
+        <PulseRing color={palette.primary + '55'} size={212} duration={2400} />
+        <View
+          style={{
+            borderRadius: 30,
+            overflow: 'hidden',
+            shadowColor: palette.primaryDeep,
+            shadowOpacity: 0.4,
+            shadowRadius: 24,
+            shadowOffset: { width: 0, height: 12 },
+            elevation: 8,
+          }}
+        >
+          <LinearGradient
+            colors={[palette.primary, palette.primaryDeep]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{ width: 88, height: 88, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Ionicons name="shield-checkmark" size={40} color={palette.onPrimary} />
+            <Shimmer color="#FFFFFF66" duration={2000} />
+          </LinearGradient>
+        </View>
+      </View>
+
+      <FadeIn delay={120} offset={10} style={{ alignItems: 'center', gap: 4 }}>
         <AppText variant="display" style={{ letterSpacing: 5 }}>
           SEYLI
         </AppText>
         <AppText variant="mono" color={palette.muted}>
           SECURE YOUR LIFE · TOGO
         </AppText>
+      </FadeIn>
+
+      <View style={{ alignItems: 'center', gap: 10, marginTop: 4 }}>
+        <LoadingDots color={palette.primary} />
+        <AppText variant="caption" color={palette.muted}>
+          Préparation de ton espace sécurisé…
+        </AppText>
       </View>
-      <ActivityIndicator color={palette.primary} style={{ marginTop: 6 }} />
     </View>
   );
 }
@@ -416,6 +446,14 @@ function Root() {
     });
     return () => sub.remove();
   }, [ready, state.incognitoScreenshots]);
+
+  // Canal de notifications + tâche de fond : à préparer dès le démarrage pour
+  // qu'une alerte puisse partir écran éteint sans passer par l'app.
+  useEffect(() => {
+    if (!ready) return;
+    installNotificationHandler();
+    ensureZoneMonitor(state.monitoring).catch(() => undefined);
+  }, [ready, state.monitoring]);
 
   if (!ready) return <Splash />;
   return (

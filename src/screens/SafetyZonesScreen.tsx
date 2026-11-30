@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, View } from 'react-native';
 import { TOGO_ZONE_PRESETS } from '../data/static';
 import { triggerSos } from '../lib/emergency';
+import { notificationsGranted } from '../lib/notifications';
+import { startZoneMonitor, stopZoneMonitor } from '../lib/zoneMonitor';
 import { useApp } from '../store';
 import { radius, space } from '../theme';
 import { AppText, Badge, BentoScreen, BentoPanel, BentoGrid, BentoRow, BentoChip, BentoBtn, BentoField, BentoToggle, BentoEmptyState } from '../ui/bento';
@@ -199,15 +201,37 @@ export default function SafetyZonesScreen() {
               ? coords
                 ? `Suivi actif • ${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`
                 : 'En attente du signal GPS…'
-              : 'Active pour suivre tes déplacements dans l\'app.'
+              : 'Active pour suivre tes déplacements, même app fermée.'
           }
           value={state.monitoring}
           onValueChange={(next) => {
+            enteredAt.current = {};
+            prompted.current = {};
             set('monitoring', next);
             if (!next) {
-              enteredAt.current = {};
-              prompted.current = {};
+              void stopZoneMonitor();
+              setLocationError(null);
+              return;
             }
+            // Le suivi d'arrière-plan exige la position « tout le temps » et
+            // une notification permanente : on dit précisément ce qui manque.
+            (async () => {
+              const canNotify = await notificationsGranted();
+              const result = await startZoneMonitor();
+              if (!result.ok) {
+                setLocationError(
+                  `${result.reason ?? 'Suivi en arrière-plan indisponible.'} Le suivi reste actif dans l’app.`
+                );
+              } else if (!canNotify) {
+                setLocationError(
+                  'Position en arrière-plan active, mais les notifications sont refusées : active-les dans Réglages → Autorisations pour être alertée écran éteint.'
+                );
+              } else {
+                setLocationError(null);
+              }
+            })().catch(() =>
+              setLocationError('Suivi en arrière-plan indisponible. Le suivi reste actif dans l’app.')
+            );
           }}
         />
         {locationError ? (
@@ -218,7 +242,7 @@ export default function SafetyZonesScreen() {
       <BentoPanel style={{ padding: 10, borderRadius: radius.md, backgroundColor: palette.surfaceAlt }}>
         <Ionicons name="information-circle-outline" size={18} color={palette.tertiary} />
         <AppText variant="caption" color={palette.muted} style={{ flex: 1 }}>
-          Le suivi de ta position fonctionne quand l'application est ouverte. Il s'arrête quand tu la fermes.
+          Le suivi continue écran éteint : une notification permanente « SEYLI veille sur tes zones » le signale, et l'interrupteur ci-dessus l'arrête. Android peut ralentir le GPS en économie d'énergie.
         </AppText>
       </BentoPanel>
 

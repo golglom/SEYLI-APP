@@ -6,6 +6,7 @@ import { EMERGENCY_NUMBERS } from '../data/static';
 import { dial } from '../lib/emergency';
 import { useApp } from '../store';
 import { AppText, Btn, Card, Field } from '../ui/kit';
+import { FadeIn } from '../ui/motion';
 import { radius, space } from '../theme';
 
 export default function AuthScreen() {
@@ -151,8 +152,9 @@ export default function AuthScreen() {
           </Card>
 
           <View style={{ gap: 14 }}>
-            {features.map((f) => (
-              <View key={f.title} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+            {features.map((f, index) => (
+              <FadeIn key={f.title} delay={200 + index * 90} offset={10}>
+              <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                 <View
                   style={{
                     width: 42,
@@ -172,6 +174,7 @@ export default function AuthScreen() {
                   </AppText>
                 </View>
               </View>
+              </FadeIn>
             ))}
           </View>
 

@@ -11,6 +11,7 @@ import { useApp } from '../store';
 import { radius } from '../theme';
 import { AppText, Badge, Btn, Chip, Field, Note, SectionTitle, Sheet } from '../ui/kit';
 import { BentoPanel, BentoScreen } from '../ui/bento';
+import { FadeIn, LoadingDots, Skeleton } from '../ui/motion';
 import { AiAnalysis, PLATFORMS, SEVERITIES, SeverityLevel, SocialPlatform } from '../types';
 
 const severityColor = (severity: SeverityLevel, palette: ReturnType<typeof useApp>['palette']) =>
@@ -264,6 +265,21 @@ export default function AnalyzerScreen() {
             loading={loading}
           />
         </BentoPanel>
+
+        {loading ? (
+          <FadeIn>
+            <BentoPanel contentStyle={{ gap: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <LoadingDots color={palette.primary} />
+                <AppText variant="label">SEYLI lit le message…</AppText>
+              </View>
+              <Skeleton height={12} radius={6} />
+              <Skeleton height={12} radius={6} width="86%" />
+              <Skeleton height={12} radius={6} width="62%" />
+              <Skeleton height={46} radius={14} style={{ marginTop: 4 }} />
+            </BentoPanel>
+          </FadeIn>
+        ) : null}
 
         {analysis ? (
           <>

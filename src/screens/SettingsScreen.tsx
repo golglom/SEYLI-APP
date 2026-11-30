@@ -1,14 +1,24 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import React from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, View } from 'react-native';
 import { EMERGENCY_NUMBERS, GUIDE_STEPS } from '../data/static';
 import { dial } from '../lib/emergency';
+import {
+  explainDenied,
+  type PermissionKey,
+  type PermissionState,
+  type PermissionStatus,
+  readAllPermissions,
+  requestPermission,
+} from '../lib/permissions';
+import { notifyNow } from '../lib/notifications';
 import { useNav } from '../navigation';
 import { useApp } from '../store';
 import { radius, type ThemeMode } from '../theme';
-import { AppText, Badge, Chip, Divider, IconTile, SectionTitle } from '../ui/kit';
+import { AppText, Badge, Btn, Chip, Divider, IconTile, SectionTitle } from '../ui/kit';
 import { BentoPanel, BentoScreen } from '../ui/bento';
+import { Skeleton } from '../ui/motion';
 
 function Row({
   icon,
@@ -49,6 +59,139 @@ function Row({
       </View>
       <Ionicons name="chevron-forward" size={16} color={palette.muted} />
     </Pressable>
+  );
+}
+
+const PERMISSION_ICONS: Record<PermissionKey, React.ComponentProps<typeof Ionicons>['name']> = {
+  camera: 'camera-outline',
+  photos: 'images-outline',
+  location: 'navigate-outline',
+  backgroundLocation: 'trail-sign-outline',
+  notifications: 'notifications-outline',
+  sms: 'chatbox-outline',
+  biometrics: 'finger-print-outline',
+};
+
+const PERMISSION_LABELS: Record<PermissionStatus, string> = {
+  granted: 'AUTORISÉ',
+  denied: 'À AUTORISER',
+  blocked: 'BLOQUÉ',
+  not_required: 'SANS OBJET',
+  unsupported: 'INDISPONIBLE',
+};
+
+function PermissionRow({
+  item,
+  busy,
+  onAsk,
+}: {
+  item: PermissionState;
+  busy: boolean;
+  onAsk: () => void;
+}) {
+  const { palette } = useApp();
+  const ok = item.status === 'granted' || item.status === 'not_required';
+  const color = ok
+    ? palette.primary
+    : item.status === 'blocked' || item.status === 'unsupported'
+      ? palette.error
+      : palette.muted;
+
+  return (
+    <Pressable
+      onPress={onAsk}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.label} : ${item.detail}`}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingVertical: 10,
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      <IconTile name={PERMISSION_ICONS[item.key]} size={38} tone={ok ? 'primary' : 'error'} />
+      <View style={{ flex: 1 }}>
+        <AppText variant="label">{item.label}</AppText>
+        <AppText variant="caption" color={palette.muted}>
+          {item.detail}
+        </AppText>
+      </View>
+      {busy ? (
+        <ActivityIndicator size="small" color={palette.primary} />
+      ) : (
+        <Badge label={PERMISSION_LABELS[item.status]} color={color} />
+      )}
+    </Pressable>
+  );
+}
+
+/**
+ * Android n'accorde rien par défaut : caméra, position et SMS sont des
+ * autorisations d'exécution. Cette liste montre l'état réel, permet de
+ * redemander, et envoie vers les réglages quand Android ne redemandera plus.
+ */
+function PermissionsPanel() {
+  const { palette } = useApp();
+  const [items, setItems] = useState<PermissionState[] | null>(null);
+  const [busy, setBusy] = useState<PermissionKey | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setItems(await readAllPermissions());
+    } catch {
+      setItems([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const ask = async (key: PermissionKey) => {
+    setBusy(key);
+    try {
+      const status = await requestPermission(key);
+      if (status === 'denied' || status === 'blocked') {
+        explainDenied(key, status === 'blocked');
+      }
+      // Preuve immédiate que le canal Android fonctionne : une alerte arrive
+      // même si l'utilisatrice n'est pas dans l'écran des zones.
+      if (key === 'notifications' && status === 'granted') {
+        void notifyNow('Alertes SEYLI activées', 'Tu seras prévenue dès qu’une zone à risque est traversée.');
+      }
+      await refresh();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <BentoPanel contentStyle={{ gap: 6 }}>
+      <SectionTitle title="Autorisations Android" />
+      <AppText variant="caption" color={palette.muted}>
+        Caméra, photos, position et SMS sont des accès que le téléphone doit autoriser. Appuie sur
+        une ligne pour demander l’accès ; si Android ne redemande plus, SEYLI t’envoie vers ses
+        réglages.
+      </AppText>
+      {items === null ? (
+        <View style={{ gap: 12, paddingVertical: 10 }}>
+          <Skeleton height={36} radius={12} />
+          <Skeleton height={36} radius={12} />
+          <Skeleton height={36} radius={12} />
+        </View>
+      ) : (
+        items.map((item) => (
+          <PermissionRow
+            key={item.key}
+            item={item}
+            busy={busy === item.key}
+            onAsk={() => void ask(item.key)}
+          />
+        ))
+      )}
+      <Btn label="Actualiser l’état" variant="ghost" onPress={() => void refresh()} />
+    </BentoPanel>
   );
 }
 
@@ -169,6 +312,8 @@ export default function SettingsScreen() {
         </AppText>
       </BentoPanel>
 
+      <PermissionsPanel />
+
       <BentoPanel contentStyle={{ gap: 8 }}>
         <SectionTitle title="Urgences Togo" />
         {EMERGENCY_NUMBERS.slice(0, 4).map((item) => (
@@ -228,8 +373,8 @@ export default function SettingsScreen() {
       <BentoPanel tone="soft" contentStyle={{ gap: 8 }}>
         <AppText variant="label">SEYLI · Secure Your Life · Togo</AppText>
         <AppText variant="caption" color={palette.muted}>
-          Version 1.0.6 — application Android signée. Le suivi de position s’arrête quand tu fermes
-          l’application ; les preuves restent sur ton téléphone.
+          Version 1.0.9 — application Android signée. Le suivi des zones continue écran éteint
+          (notification permanente) ; les preuves restent sur ton téléphone.
         </AppText>
         <AppText variant="caption" color={palette.muted}>
           Allô 1011 (gratuit 24h/24) • 3018 • ANCy +228 97 52 58 58

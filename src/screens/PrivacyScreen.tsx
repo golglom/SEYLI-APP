@@ -110,7 +110,7 @@ export default function PrivacyScreen() {
 
         <BentoPanel style={{ gap: 8 }}>
           <AppText variant="label">À savoir</AppText>
-          {["Le suivi de position s'arrête quand l'application est fermée.", "Les preuves restent sur ce téléphone : rien n'est envoyé sans ton accord.", "La clé API IA est stockée ici et ne part que vers Google, pour les analyses que tu lances."].map((line) => (
+          {["Le suivi des zones continue écran éteint, avec une notification permanente que tu peux arrêter.", "Les preuves restent sur ce téléphone : rien n'est envoyé sans ton accord.", "La clé API IA est stockée ici et ne part que vers Google, pour les analyses que tu lances."].map((line) => (
             <View key={line} style={{ flexDirection: 'row', gap: 8 }}>
               <Ionicons name="information-circle-outline" size={17} color={palette.tertiary} />
               <AppText variant="caption" color={palette.muted} style={{ flex: 1 }}>{line}</AppText>
@@ -139,9 +139,10 @@ export default function PrivacyScreen() {
                   hidePreviews: false,
                   biometricLock: true,
                   incognitoScreenshots: false,
-                  pinHash: null,
-                  pinSalt: null,
                 });
+                // Efface aussi l'entrée du Keystore, sinon l'ancien code
+                // resterait valable après une réinitialisation.
+                clearPin();
               },
             },
           ]);

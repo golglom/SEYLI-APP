@@ -10,6 +10,8 @@ import React, {
 } from 'react';
 import { useColorScheme } from 'react-native';
 import { setGeminiApiKey } from './lib/gemini';
+import { PIN_IN_KEYSTORE, clearPinRecord, readPinRecord, writePinRecord } from './lib/securePin';
+import { STATE_KEY } from './lib/storage';
 import { getPalette, Palette, ThemeMode } from './theme';
 import {
   Evidence,
@@ -23,7 +25,7 @@ import {
   ZoneCheckInRecord,
 } from './types';
 
-const STORAGE_KEY = 'seyli.expo.state.v1';
+const STORAGE_KEY = STATE_KEY;
 
 export interface AppState {
   sessionActive: boolean;
@@ -136,6 +138,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const raw = await AsyncStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<AppState>;
+          // Migration : les versions ≤ 1.0.8 rangeaient le hachage du code du
+          // coffre dans AsyncStorage. Il part maintenant dans le Keystore.
+          if (parsed.pinHash && parsed.pinSalt && parsed.pinHash !== PIN_IN_KEYSTORE) {
+            const moved = await writePinRecord({ salt: parsed.pinSalt, hash: parsed.pinHash });
+            if (moved) {
+              parsed.pinHash = PIN_IN_KEYSTORE;
+              parsed.pinSalt = null;
+            }
+          }
           const merged = { ...initialState, ...parsed };
           setGeminiApiKey(merged.geminiKey);
           setState(merged);
@@ -319,12 +330,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!/^\d{4,8}$/.test(pin.trim())) return false;
     const salt = rand('');
     const hash = await hashPin(pin.trim(), salt);
-    setState((prev) => ({ ...prev, pinSalt: salt, pinHash: hash }));
+    // Keystore en priorité ; si l'appareil le refuse, on retombe sur l'ancien
+    // stockage plutôt que de laisser l'utilisatrice sans code de secours.
+    const inKeystore = await writePinRecord({ salt, hash });
+    setState((prev) =>
+      inKeystore
+        ? { ...prev, pinSalt: null, pinHash: PIN_IN_KEYSTORE }
+        : { ...prev, pinSalt: salt, pinHash: hash }
+    );
     return true;
   }, []);
 
   const verifyPin = useCallback(
     async (pin: string) => {
+      const record = await readPinRecord();
+      if (record) {
+        const hash = await hashPin(pin.trim(), record.salt);
+        return hash === record.hash;
+      }
+      // Marqueur sans entrée : code perdu (réinstallation, Keystore effacé).
+      if (state.pinHash === PIN_IN_KEYSTORE) return false;
       if (!state.pinSalt || !state.pinHash) return false;
       const hash = await hashPin(pin.trim(), state.pinSalt);
       return hash === state.pinHash;
@@ -333,10 +358,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const clearPin = useCallback(() => {
+    void clearPinRecord();
     setState((prev) => ({ ...prev, pinSalt: null, pinHash: null }));
   }, []);
 
   const clearAll = useCallback(async () => {
+    void clearPinRecord();
     await AsyncStorage.removeItem(STORAGE_KEY);
     setState({ ...initialState, sessionId: newSessionId() });
   }, []);

@@ -4,6 +4,7 @@ import * as TaskManager from 'expo-task-manager';
 import { STATE_KEY } from './storage';
 import { notifyPassive } from './notifications';
 import { SafetyZone } from '../types';
+import { decideZoneAlerts } from './zoneAlert';
 
 /**
  * Surveillance des zones de sécurité **écran éteint**.
@@ -23,18 +24,7 @@ export const ZONE_TASK = 'seyli-zone-monitor';
 const ALERTS_KEY = 'seyli.zone.lastAlert.v2';
 /** Horodatage d'entrée par zone : c'est lui qui mesure le séjour. */
 const ENTERED_KEY = 'seyli.zone.entered.v2';
-const ALERT_COOLDOWN_MS = 30 * 60 * 1000;
-const EARTH_RADIUS = 6371000;
-
-function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) {
-  const toRad = (value: number) => (value * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return EARTH_RADIUS * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
+// distanceMeters / règle d'alerte : voir src/lib/zoneAlert.ts (fonction pure).
 
 /**
  * La tâche doit être déclarée au niveau module (avant que le système ne la
@@ -51,8 +41,6 @@ if (!TaskManager.isTaskDefined(ZONE_TASK)) {
       if (!raw) return;
       const state = JSON.parse(raw) as { zones?: SafetyZone[]; monitoring?: boolean };
       if (!state.monitoring) return;
-      // Seules les zones à haut risque alertent, comme le promet l'écran Zones :
-      // une zone de vigilance ne doit pas réveiller quelqu'un à 3 h du matin.
       const zones = (state.zones ?? []).filter(
         (zone) => zone.enabled && zone.riskLevel === 'HIGH_RISK'
       );
@@ -65,54 +53,27 @@ if (!TaskManager.isTaskDefined(ZONE_TASK)) {
       const lastAlerts = storedAlerts ? (JSON.parse(storedAlerts) as Record<string, number>) : {};
       const entered = storedEntered ? (JSON.parse(storedEntered) as Record<string, number>) : {};
       const now = Date.now();
-      let changed = false;
 
-      for (const zone of zones) {
-        const distance = distanceMeters(
-          position.coords.latitude,
-          position.coords.longitude,
-          zone.latitude,
-          zone.longitude
-        );
+      const decision = decideZoneAlerts({
+        zones,
+        entered,
+        lastAlerts,
+        position: { latitude: position.coords.latitude, longitude: position.coords.longitude },
+        now,
+      });
 
-        if (distance > zone.radiusMeters) {
-          // Sortie de zone : on oublie l'entrée pour qu'un nouveau passage
-          // reparte d'un séjour à zéro (et puisse alerter à nouveau).
-          if (entered[zone.id] !== undefined || lastAlerts[zone.id] !== undefined) {
-            delete entered[zone.id];
-            delete lastAlerts[zone.id];
-            changed = true;
-          }
-          continue;
-        }
-
-        // Premier point vu dans la zone : on démarre le chrono ici. Le séjour
-        // est donc compté au plus tôt depuis la détection, jamais deviné.
-        if (entered[zone.id] === undefined) {
-          entered[zone.id] = now;
-          changed = true;
-          continue;
-        }
-
-        const dwellMs = now - entered[zone.id];
-        if (dwellMs < zone.dwellThresholdMinutes * 60_000) continue;
-        if (now - (lastAlerts[zone.id] ?? 0) < ALERT_COOLDOWN_MS) continue;
-
-        lastAlerts[zone.id] = now;
-        changed = true;
+      for (const alert of decision.alerts) {
+        const zone = zones.find((z) => z.id === alert.zoneId)!;
         await notifyPassive(
           `SEYLI · ${zone.name}`,
-          `Zone à haut risque depuis ${Math.max(
-            1,
-            Math.round(dwellMs / 60_000)
-          )} min. Ouvre SEYLI pour confirmer ton check-in.`,
+          `Zone à haut risque depuis ${alert.minutes} min. Ouvre SEYLI pour confirmer ton check-in.`
         );
       }
 
-      if (changed) {
+      if (decision.changed) {
         await Promise.all([
-          AsyncStorage.setItem(ALERTS_KEY, JSON.stringify(lastAlerts)),
-          AsyncStorage.setItem(ENTERED_KEY, JSON.stringify(entered)),
+          AsyncStorage.setItem(ALERTS_KEY, JSON.stringify(decision.lastAlerts)),
+          AsyncStorage.setItem(ENTERED_KEY, JSON.stringify(decision.entered)),
         ]);
       }
     } catch {

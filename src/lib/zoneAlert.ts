@@ -18,7 +18,6 @@ export interface ZoneAlertDecisionInput {
 
 export interface ZoneAlertItem {
   zoneId: string;
-  zoneName: string;
   minutes: number;
 }
 
@@ -98,7 +97,6 @@ export function decideZoneAlerts(input: ZoneAlertDecisionInput): ZoneAlertDecisi
     changed = true;
     alerts.push({
       zoneId: zone.id,
-      zoneName: zone.name,
       minutes: Math.max(1, Math.round(dwellMs / 60_000)),
     });
   }

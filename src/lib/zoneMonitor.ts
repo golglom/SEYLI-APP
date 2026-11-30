@@ -41,10 +41,8 @@ if (!TaskManager.isTaskDefined(ZONE_TASK)) {
       if (!raw) return;
       const state = JSON.parse(raw) as { zones?: SafetyZone[]; monitoring?: boolean };
       if (!state.monitoring) return;
-      const zones = (state.zones ?? []).filter(
-        (zone) => zone.enabled && zone.riskLevel === 'HIGH_RISK'
-      );
-      if (!zones.length) return;
+      const allZones = state.zones ?? [];
+      if (!allZones.length) return;
 
       const [storedAlerts, storedEntered] = await Promise.all([
         AsyncStorage.getItem(ALERTS_KEY),
@@ -55,7 +53,7 @@ if (!TaskManager.isTaskDefined(ZONE_TASK)) {
       const now = Date.now();
 
       const decision = decideZoneAlerts({
-        zones,
+        zones: allZones,
         entered,
         lastAlerts,
         position: { latitude: position.coords.latitude, longitude: position.coords.longitude },
@@ -63,7 +61,7 @@ if (!TaskManager.isTaskDefined(ZONE_TASK)) {
       });
 
       for (const alert of decision.alerts) {
-        const zone = zones.find((z) => z.id === alert.zoneId)!;
+        const zone = allZones.find((z) => z.id === alert.zoneId)!;
         await notifyPassive(
           `SEYLI · ${zone.name}`,
           `Zone à haut risque depuis ${alert.minutes} min. Ouvre SEYLI pour confirmer ton check-in.`

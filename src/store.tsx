@@ -9,9 +9,11 @@ import React, {
   useState,
 } from 'react';
 import { useColorScheme } from 'react-native';
+import { migrateLegacyCaptures } from './lib/captures';
 import { setGeminiApiKey } from './lib/gemini';
 import { PIN_IN_KEYSTORE, clearPinRecord, readPinRecord, writePinRecord } from './lib/securePin';
 import { STATE_KEY } from './lib/storage';
+import { openEvidences, sealEvidences } from './lib/vaultFields';
 import { getPalette, Palette, ThemeMode } from './theme';
 import {
   Evidence,
@@ -131,6 +133,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const scheme = useColorScheme();
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveToken = useRef(0);
+  // Preuves restées chiffrées faute de clé : réécrites telles quelles pour ne
+  // jamais remplacer un contenu illisible par un texte de remplacement.
+  const sealedEvidences = useRef<Map<string, Evidence>>(new Map());
 
   useEffect(() => {
     (async () => {
@@ -148,6 +154,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
           }
           const merged = { ...initialState, ...parsed };
+          // Migrations ≤ 1.1 : les captures en clair passent dans le coffre
+          // chiffré, et les preuves suivent le nouveau nom de fichier.
+          const moved = await migrateLegacyCaptures();
+          if (Object.keys(moved).length) {
+            merged.evidences = merged.evidences.map((ev) =>
+              ev.screenshotUri && moved[ev.screenshotUri]
+                ? { ...ev, screenshotUri: moved[ev.screenshotUri] }
+                : ev
+            );
+          }
+          const opened = await openEvidences(merged.evidences);
+          merged.evidences = opened.evidences;
+          sealedEvidences.current = opened.locked;
           setGeminiApiKey(merged.geminiKey);
           setState(merged);
         }
@@ -167,8 +186,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)).catch(() => {});
+    const token = saveToken.current + 1;
+    saveToken.current = token;
+    saveTimer.current = setTimeout(async () => {
+      // Le contenu des preuves part chiffré : le state en mémoire reste lisible
+      // pour l'interface, le disque ne contient que des champs scellés.
+      const evidences = await sealEvidences(state.evidences, sealedEvidences.current);
+      if (token !== saveToken.current) return;
+      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, evidences })).catch(() => {});
     }, 250);
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);

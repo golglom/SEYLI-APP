@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, AppState, Image, View } from 'react-native';
 import { shareText } from '../lib/emergency';
 import { copyToClipboard, haptic } from '../lib/native';
+import { clearPlainCaptures, materializeCapture } from '../lib/captures';
 import { dossierFilename, shareTextFile } from '../lib/export';
 import { openSecuritySettings, permissionStatus } from '../lib/permissions';
 import { useApp } from '../store';
@@ -60,6 +61,7 @@ export default function VaultScreen() {
   const [selected, setSelected] = useState<Evidence | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [notes, setNotes] = useState('');
+  const [previewUri, setPreviewUri] = useState<string | null>(null);
 
   const [title, setTitle] = useState('');
   const [platform, setPlatform] = useState<SocialPlatform>('WHATSAPP');
@@ -84,6 +86,10 @@ export default function VaultScreen() {
       setUnlocked(false);
       setSelected(null);
       setPin('');
+      setPreviewUri(null);
+      // Les captures sont chiffrées au repos : la copie lisible du cache ne
+      // doit pas survivre au verrouillage.
+      void clearPlainCaptures();
     });
     return () => subscription.remove();
   }, [state.biometricLock]);
@@ -99,6 +105,24 @@ export default function VaultScreen() {
     const timer = setTimeout(() => setCooldown((value) => value - 1), 1000);
     return () => clearTimeout(timer);
   }, [cooldown]);
+
+  useEffect(() => {
+    let alive = true;
+    setPreviewUri(null);
+    const uri = selected?.screenshotUri;
+    if (!uri || state.hidePreviews) return () => { alive = false; };
+    materializeCapture(uri).then((plain) => {
+      if (alive) setPreviewUri(plain);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [selected, state.hidePreviews]);
+
+  const unreadableCount = useMemo(
+    () => state.evidences.filter((ev) => ev.unreadable).length,
+    [state.evidences]
+  );
 
   const evidences = useMemo(() => {
     return state.evidences.filter((ev) => {
@@ -438,6 +462,8 @@ export default function VaultScreen() {
                   setSelected(null);
                   setPin('');
                   setUnlocked(false);
+                  setPreviewUri(null);
+                  void clearPlainCaptures();
                 }}
               />
             ) : null}
@@ -449,6 +475,16 @@ export default function VaultScreen() {
               <Chip key={s.key} label={s.label} active={filter === s.key} onPress={() => setFilter(s.key)} />
             ))}
           </View>
+          <Note icon="key-outline">
+            Tes preuves sont chiffrées sur ce téléphone. Si Android perd sa clé de chiffrement
+            (désinstallation, changement de verrouillage, restauration), elles deviennent
+            illisibles et aucun code SEYLI ne peut les rouvrir.
+          </Note>
+          {unreadableCount ? (
+            <Note tone="error" icon="alert-circle-outline">
+              {unreadableCount} preuve(s) ne peuvent plus être déchiffrées sur cet appareil.
+            </Note>
+          ) : null}
         </BentoPanel>
 
         {evidences.length === 0 ? (
@@ -568,7 +604,14 @@ export default function VaultScreen() {
         <Btn label="Enregistrer" icon="save-outline" onPress={saveNew} />
       </Sheet>
 
-      <Sheet visible={!!selected} onClose={() => setSelected(null)} title="Détail de la preuve">
+      <Sheet
+        visible={!!selected}
+        onClose={() => {
+          setSelected(null);
+          void clearPlainCaptures();
+        }}
+        title="Détail de la preuve"
+      >
         {selected ? (
           <>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -586,9 +629,9 @@ export default function VaultScreen() {
               {new Date(selected.createdAt).toLocaleString('fr-FR')}
               {selected.perpetratorHandle ? ` • ${selected.perpetratorHandle}` : ''}
             </AppText>
-            {selected.screenshotUri && !state.hidePreviews ? (
+            {previewUri ? (
               <Image
-                source={{ uri: selected.screenshotUri }}
+                source={{ uri: previewUri }}
                 style={{ width: '100%', height: 180, borderRadius: radius.md }}
                 resizeMode="cover"
               />

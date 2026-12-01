@@ -123,6 +123,8 @@ export interface Evidence {
   detectedPatterns?: string[];
   notes?: string;
   screenshotUri?: string;
+  /** Contenu chiffré impossible à rouvrir (clé du coffre perdue). */
+  unreadable?: boolean;
   createdAt: number;
   updatedAt: number;
 }

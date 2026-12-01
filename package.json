@@ -1,6 +1,6 @@
 {
   "name": "seyli-expo",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "main": "index.js",
   "scripts": {
@@ -17,6 +17,7 @@
     "@expo-google-fonts/outfit": "*",
     "@expo-google-fonts/plus-jakarta-sans": "*",
     "@expo/vector-icons": "*",
+    "@noble/ciphers": "^2.4.0",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.0.0",
     "expo-blur": "~58.0.6",

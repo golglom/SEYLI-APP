@@ -373,7 +373,7 @@ export default function SettingsScreen() {
       <BentoPanel tone="soft" contentStyle={{ gap: 8 }}>
         <AppText variant="label">SEYLI · Secure Your Life · Togo</AppText>
         <AppText variant="caption" color={palette.muted}>
-          Version 1.0.9 — application Android signée. Le suivi des zones continue écran éteint
+          Version 1.1.0 — application Android signée. Le suivi des zones continue écran éteint
           (notification permanente) ; les preuves restent sur ton téléphone.
         </AppText>
         <AppText variant="caption" color={palette.muted}>

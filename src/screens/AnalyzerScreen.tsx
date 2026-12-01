@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useState } from 'react';
 import { Alert, Image, Pressable, View } from 'react-native';
-import { discardCapture, persistCapture, PickedImage } from '../lib/captures';
+import { discardCapture, materializeCapture, persistCapture, PickedImage } from '../lib/captures';
 import { analyzeIncident, transcribeImage } from '../lib/gemini';
 import { copyToClipboard, haptic } from '../lib/native';
 import { offlineAnalysis } from '../lib/smsFilter';
@@ -45,7 +45,9 @@ export default function AnalyzerScreen() {
     if (asset.base64) {
       try {
         const uri = await persistCapture(asset.base64, mimeType);
-        setImage({ uri, base64: asset.base64, mimeType });
+        // La preuve garde l'URI chiffrée ; l'aperçu utilise sa copie déchiffrée.
+        const displayUri = (await materializeCapture(uri)) ?? undefined;
+        setImage({ uri, base64: asset.base64, mimeType, displayUri });
         setAnalysis(null);
         return;
       } catch {
@@ -227,7 +229,7 @@ export default function AnalyzerScreen() {
           {image ? (
             <View style={{ gap: 8 }}>
               <Image
-                source={{ uri: image.uri }}
+                source={{ uri: image.displayUri ?? image.uri }}
                 style={{ width: '100%', height: 190, borderRadius: radius.md }}
                 resizeMode="cover"
               />
